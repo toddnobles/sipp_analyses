@@ -163,7 +163,8 @@ tbl2 <- person_level %>%
   ),
   type = all_continuous() ~ "continuous2"
 ) %>% 
-  add_overall()
+  add_overall() %>% 
+  as_tibble(col_labels = TRUE)
 
 tbl2
 library(openxlsx)
@@ -183,7 +184,8 @@ tbl2_counts <- person_level %>%
   ),
   type = all_categorical() ~ "categorical"
 ) %>% 
-  add_overall()
+  add_overall() %>% 
+  as_tibble(col_labels = TRUE)
 addWorksheet(wb, "Table 2 Counts")
 writeData(wb, tbl2_counts , sheet = "Table 2 Counts")
 ```
@@ -201,7 +203,8 @@ tbl2_status <- person_level %>%
   ),
   type = all_continuous() ~ "continuous2"
 ) %>% 
-  add_overall()
+  add_overall() %>% 
+  as_tibble(col_labels = TRUE)
 
 tbl2_status
 addWorksheet(wb, "Table 2 status")
@@ -219,7 +222,8 @@ tbl2_status_counts <- person_level %>%
   ),
   type = all_categorical() ~ "categorical"
 ) %>% 
-  add_overall()
+  add_overall() %>% 
+  gtsummary::as_tibble(col_labels = TRUE)
 addWorksheet(wb, "Table 2 status Counts")
 writeData(wb, tbl2_status_counts , sheet = "Table 2 status Counts")
 ```
@@ -392,7 +396,54 @@ person_year <- person_year %>%
     industry_experience = "Prior Industry Experience",
     ln_thnetworth = "Log HH Net Worth",
   )
-    
+
+```
+
+
+```{r}
+# same operation as above but running for 40 hours cutoff. 
+temp_earnings_gt40 <- se_sample %>%
+  group_by(ssuid_spanel_pnum, calyear) %>%
+  summarize(
+    months_in_year = n(),
+    months_ge40 = sum(mwkhrs >= 40, na.rm = TRUE),
+    tpearn_annual = sum(tpearn_inf, na.rm = TRUE),
+    mode_industry = find_max_mode(industry_fct),
+    .groups = "drop"
+  ) %>%
+  # keep only complete years where every observed month is >= 40 hours
+  filter(months_in_year == 12,
+         months_ge40 == 12) %>%
+  mutate(
+    ln_tpearn_annual = log_transform(tpearn_annual)
+  )
+
+person_year_gt40 <- left_join(temp_earnings_gt40, temp, by = c("ssuid_spanel_pnum", "calyear")) %>% 
+  mutate(industry_experience = case_when(mode_industry == industry_y1_mode ~ 1,
+                                         .default = 0),
+         ln_thnetworth = log_transform(thnetworth)) %>% 
+    mutate(married = factor(married, levels = c(0,1), labels = c( "Not Married", "Married")),
+         parent_std = factor(parent_std, levels = c(0,1), labels = c("Not Parent", "Parent")),
+         mode_industry = fct_infreq(mode_industry)) %>% 
+  set_variable_labels(
+    ln_tpearn_annual = "Log earnings (tpearn)",
+    sex_fct = "Sex",
+    y1_status_v2 = "Initial Status",
+    race_eth_fct_cpsd = "Race",
+    educ_fct = "Education",
+    unemp_f12_6 = "Unemployed 6-months",
+    unemp_f12_3 = "Unemployed 3-months",
+    mode_industry = "Industry",
+    married = "Marital Status",
+    tage = "Age",
+    immig_fct = "Nativity",
+    calyear = "Year",
+    profposi = "Positive Profit",
+    prof10k = "Profit >=10k",
+    industry_experience = "Prior Industry Experience",
+    ln_thnetworth = "Log HH Net Worth",
+  ) 
+
 ```
 
 ```{r}
@@ -427,23 +478,156 @@ writeData(wb, data_overview, sheet = "Data Overview")
 
   
 ```
+```{r}
+person_year_numeric <- person_year %>%
+  mutate(
+    # Convert binary factors to 0/1 numeric
+    male    = ifelse(sex_fct == "Male", 1, 0), 
+    immig_num  = ifelse(immig_fct == "Immigrant", 1, 0),
+    married_num = ifelse(married == "Married", 1, 0),
+    parent_num  = ifelse(parent_std == "Parent", 1, 0),
+    nonwhite = ifelse(race_eth_fct_cpsd == "Non_white", 1, 0),
+    unemployed = ifelse(unemp_f12_6 == "Unemployed", 1, 0),
+
+    # handle multi-level ordinal
+    educ_num     = as.numeric(educ_fct),
+  ) %>% 
+   set_variable_labels(
+    ln_tpearn_annual = "Log earnings (tpearn)",
+    tpearn_annual = "Annual earnings (tpearn)",
+    male = "Male",
+    nonwhite = "Nonwhite",
+    educ_num = "Education",
+    married_num = "Married",
+    parent_num = "Parent",
+    tage = "Age",
+    immig_num = "Immigrant",
+    calyear = "Year",
+    industry_experience = "Prior Industry Experience",
+    thnetworth = "HH Net Worth",
+    unemployed = "Unemployed"
+  ) 
+```
+
+
+```{r}
+data_overview_num <- datasummary(
+  tpearn_annual + male + nonwhite + educ_num + immig_num + married_num + parent_num + tage + thnetworth + calyear + industry_experience + unemployed ~ N + Percent()+ Mean + SD + Min + Max,
+  data = person_year_numeric,
+   fmt = fmt_sprintf("%.1f"),
+    title = 'Data Overview Table',
+    output = "huxtable"
+)
+
+data_overview_num
+addWorksheet(wb, "Data Overview Numeric")
+writeData(wb, data_overview_num, sheet = "Data Overview Numeric")
+```
 
 ## Correlation Table
+
 ```{r}
-library(ggcorrplot)
-
-cor_df <- person_year %>% 
-  select(tpearn_annual, unemp_f12_6, industry_experience,sex_fct, race_eth_fct_cpsd, educ_fct, immig_fct, married, parent_std, tage, calyear)
-cor_matrix <- model.matrix(~0+., data=cor_df) %>% 
-  cor() %>% 
-  rstatix::pull_lower_triangle()
-
-print(cor_matrix)
-
-addWorksheet(wb, "Correlation Table")
-writeData(wb, cor_matrix, sheet = "Correlation Table")
+# library(tidyverse)
+# library(openxlsx)
+# library(Hmisc) # Required for calculating p-values in a matrix
+# 
+# # 1. Prepare the data (Your existing step)
+# # We use model.matrix to turn factors (sex, educ, etc.) into numeric dummy vars
+# cor_df <- person_year %>% 
+#   select(tpearn_annual, unemp_f12_6, industry_experience, sex_fct, 
+#          race_eth_fct_cpsd, educ_fct, immig_fct, married, parent_std, tage, calyear)
+# 
+# # Create the numeric matrix
+# mm <- model.matrix(~0+., data = cor_df)
+# 
+# # 2. Calculate Correlation AND P-values
+# # rcorr returns a list containing the matrix of correlations 'r' and p-values 'P'
+# rcorr_res <- rcorr(as.matrix(mm))
+# 
+# r_mat <- rcorr_res$r
+# p_mat <- rcorr_res$P
+# 
+# # 3. Create a formatted matrix with stars
+# # Define significance levels
+# stars <- ifelse(p_mat < 0.001, "***", 
+#            ifelse(p_mat < 0.01, "**", 
+#              ifelse(p_mat < 0.05, "*", "")))
+# 
+# # Round the coefficients and paste the stars
+# # We use formatC to ensure trailing zeros (e.g., 0.50 instead of 0.5) keep the table aligned
+# final_mat <- matrix(paste0(formatC(r_mat, format = "f", digits = 2), stars), 
+#                     ncol = ncol(r_mat))
+# 
+# # Fix the diagonal (it will be 1.00 or NA, usually we just want "-")
+# diag(final_mat) <- "-"
+# 
+# # Assign row and column names back to the matrix
+# dimnames(final_mat) <- dimnames(r_mat)
+# 
+# # 4. Convert to data frame and make it lower triangle (Optional, matches your original style)
+# final_df <- as.data.frame(final_mat) %>%
+#   rownames_to_column(var = "Variable")
+# 
+# 
+# # 5. Write to Excel
+# # addWorksheet(wb, "Correlation Table")
+# # writeData(wb, final_df, sheet = "Correlation Table")
+# 
+# 
 
 ```
+
+```{r}
+cor_df_temp <- person_year %>% 
+  select(tpearn_annual, unemp_f12_6, industry_experience,sex_fct, race_eth_fct_cpsd, educ_fct, immig_fct, married, parent_std, tage, calyear) %>% 
+  mutate(unemployed = ifelse(unemp_f12_6 == "Unemployed",1, 0),
+         female = ifelse(sex_fct == "Female",1,0),
+         nonwhite = ifelse(race_eth_fct_cpsd == "Non_white", 1, 0),
+         some_college = ifelse(educ_fct == "Some College or Assoc", 1, 0),
+         bach_plus = ifelse(educ_fct == "4-year Degree or More",1,0),
+         immigrant = ifelse(immig_fct == "Immigrant", 1,0),
+         married_bin = ifelse(married == "Married",1,0),
+         parent_bin = ifelse(parent_std == "Parent",1,0)
+  )
+
+export_cor <- cor_df_temp %>% 
+  select(tpearn_annual, unemployed, industry_experience, female, nonwhite, some_college, bach_plus, immigrant, married_bin, parent_bin, tage, calyear) %>%
+  scipub::correltable(tri = "lower", 
+                      colnum = TRUE,
+                      vars = c("tpearn_annual",
+                               "unemployed",
+                               "industry_experience",
+                               "female",
+                               "nonwhite",
+                               "some_college",
+                               "bach_plus",
+                               "immigrant",
+                               "married_bin",
+                               "parent_bin",
+                               "tage",
+                               "calyear"),
+                      var_names = c("Annual Earnings", 
+                                    "Long-term unemployed",
+                                    "Industry Expereince",
+                                    "Female", 
+                                    "Non-White",
+                                    "Some College or Assoc",
+                                    "Four-year Degree or More", 
+                                    "Immigrant", 
+                                    "Married", 
+                                    "Parent", 
+                                    "Age",
+                                    "Calendar Year"))
+
+
+new_cor_table <- export_cor$table %>% unclass() %>% as.matrix() %>% as.data.frame() %>% rownames_to_column(var = "Variable")
+
+addWorksheet(wb, "Correlation Table")
+writeData(wb, new_cor_table, sheet = "Correlation Table")
+
+  
+```
+
 
 ## Earnings by parental status
 ```{r}
@@ -1190,6 +1374,149 @@ writeData(wb, tbl6_unemp3_hlm, sheet = "Tbl 6 HLM Unemp3")
 
 ```
 
+
+
+## Table 8 40HR cutoff Earnings Unemployment models 
+```{r unemployment earnings models }
+person_year_gt40 <- person_year_gt40 %>% 
+  mutate(industry_numeric = as.numeric(mode_industry)) %>% 
+  set_variable_labels(industry_numeric = "Industry") 
+
+
+library(plm)
+unemp_m1_plm_40 <- plm(ln_tpearn_annual ~ unemp_f12_6, 
+                    data = person_year_gt40, 
+                    index = c("ssuid_spanel_pnum", "calyear"),
+                    model = "random",
+                    random.method = "walhus")
+
+
+unemp_m2_plm_40 <- plm(ln_tpearn_annual ~ unemp_f12_6  + 
+                   race_eth_fct_cpsd + 
+                   educ_fct + 
+                   tage + 
+                   sex_fct + 
+                   immig_fct + 
+                   married + 
+                   parent_std +
+                   calyear , data = person_year_gt40,
+                   index = c("ssuid_spanel_pnum", "calyear"), 
+                   model = "random",random.method = "walhus")
+
+
+unemp_m3_plm_40 <- update(unemp_m2_plm_40, . ~. + industry_numeric)
+unemp_m4_plm_40 <- update(unemp_m3_plm_40, . ~ . + industry_experience)
+unemp_m5_plm_40 <- update(unemp_m4_plm_40, . ~ . + industry_experience*unemp_f12_6)
+unemp_m6_plm_40 <- update(unemp_m4_plm_40, . ~ . + ln_thnetworth) 
+unemp_m7_plm_40 <- update(unemp_m2_plm_40, . ~ . + industry_experience)
+unemp_m8_plm_40 <- update(unemp_m2_plm_40, . ~ . + mode_industry)
+unemp_m9_plm_40 <- update(unemp_m8_plm_40, . ~ . + industry_experience)
+unemp_m10_plm_40 <- update(unemp_m9_plm_40, . ~. + ln_thnetworth)
+
+
+```
+
+
+
+
+
+```{r}
+tbl8_unemp_models_rse <- modelsummary(list(unemp_m1_plm_40,
+                                           unemp_m2_plm_40, 
+                                           unemp_m3_plm_40, 
+                                           unemp_m4_plm_40,
+                                           unemp_m5_plm_40, 
+                                           unemp_m6_plm_40,
+                                           unemp_m7_plm_40, 
+                                           unemp_m8_plm_40,
+                                           unemp_m9_plm_40,
+                                           unemp_m10_plm_40), 
+                                      coef_map = coef_map,
+                                      estimate = "{estimate}{stars}",
+                                      vcov = "robust",
+                                      statistic = "({std.error})",
+                                      title = "Table 8 40hr cutoff Robust SE Unemployment predicting Log Annual Earnings", 
+                                      output = "huxtable",
+                                       notes = "Significance levels: + p < 0.1, * p < 0.05, ** p < 0.01, *** p < 0.001")
+
+tbl8_unemp_models_rse
+```
+
+
+```{r}
+addWorksheet(wb, "Tbl 8 40hr Reg Unemp Earn")
+writeData(wb, tbl8_unemp_models_rse, sheet = "Tbl 8 40hr Reg Unemp Earn")
+```
+
+
+
+
+
+## Table 9 40HR cutoff Earnings Y1_Status models 
+```{r }
+
+
+library(plm)
+status_m1_plm_40 <- plm(ln_tpearn_annual ~ y1_status_v2,
+                    data = person_year_gt40, 
+                    index = c("ssuid_spanel_pnum", "calyear"),
+                    model = "random",
+                    random.method = "walhus")
+
+
+status_m2_plm_40 <- plm(ln_tpearn_annual ~ y1_status_v2  + 
+                   race_eth_fct_cpsd + 
+                   educ_fct + 
+                   tage + 
+                   sex_fct + 
+                   immig_fct + 
+                   married + 
+                   parent_std +
+                   calyear  , data = person_year_gt40,
+                   index = c("ssuid_spanel_pnum", "calyear"), 
+                   model = "random",random.method = "walhus")
+
+
+status_m3_plm_40 <- update(status_m2_plm_40, . ~ . + industry_numeric)
+status_m4_plm_40 <- update(status_m3_plm_40, . ~ . + industry_experience)
+status_m5_plm_40 <- update(status_m4_plm_40, . ~ . + industry_experience*y1_status_v2)
+status_m6_plm_40 <- update(status_m4_plm_40, . ~ . + ln_thnetworth)
+status_m7_plm_40 <- update(status_m2_plm_40, . ~ . + industry_experience)
+status_m8_plm_40 <- update(status_m2_plm_40, . ~ . + mode_industry)
+status_m9_plm_40 <- update(status_m8_plm_40, . ~ . + industry_experience)
+status_m10_plm_40 <- update(status_m9_plm_40, . ~ . + ln_thnetworth)
+
+```
+
+
+
+```{r}
+tbl9_status_models_rse <- modelsummary(list(status_m1_plm_40,
+                                           status_m2_plm_40, 
+                                           status_m3_plm_40, 
+                                           status_m4_plm_40,
+                                           status_m5_plm_40, 
+                                           status_m6_plm_40,
+                                           status_m7_plm_40,
+                                           status_m8_plm_40,
+                                           status_m9_plm_40,
+                                           status_m10_plm_40), 
+                                      coef_map = coef_map_status,
+                                      estimate = "{estimate}{stars}",
+                                      vcov = "robust",
+                                      statistic = "({std.error})",
+                                      title = "Table 9 40hr cutoff Robust SE Y1 Status predicting Log Annual Earnings", 
+                                      output = "huxtable",
+                                      notes = "Significance levels: + p < 0.1, * p < 0.05, ** p < 0.01, *** p < 0.001")
+
+tbl9_status_models_rse
+```
+
+
+```{r}
+addWorksheet(wb, "Tbl 9 40hr Reg Status Earn")
+writeData(wb, tbl9_status_models_rse, sheet = "Tbl 9 40hr Reg Status Earn")
+```
 
 
 ```{r}
