@@ -1323,29 +1323,29 @@ tpearn_m7_plm <- update(tpearn_m2_plm, . ~ . + industry_experience)
 
 
 
-msum_m1_plm <- plm(ln_msum_annual ~ employment_group_fct, 
-                    data = person_year, 
-                    index = c("ssuid_spanel_pnum", "calyear"),
-                    model = "random",
-                    random.method = "walhus")
-
-
-msum_m2_plm <- plm(ln_msum_annual ~ employment_group_fct  + 
-                   race_eth_fct_cpsd + 
-                   educ_fct + 
-                   tage + 
-                   sex_fct + 
-                   immig_fct + 
-                   married + 
-                   parent_std +
-                   calyear , data = person_year,
-                   index = c("ssuid_spanel_pnum", "calyear"), 
-                   model = "random",random.method = "walhus")
-
-
-
-msum_m7_plm <- update(msum_m2_plm, . ~ . + industry_experience)
-
+# msum_m1_plm <- plm(ln_msum_annual ~ employment_group_fct, 
+#                     data = person_year, 
+#                     index = c("ssuid_spanel_pnum", "calyear"),
+#                     model = "random",
+#                     random.method = "walhus")
+# 
+# 
+# msum_m2_plm <- plm(ln_msum_annual ~ employment_group_fct  + 
+#                    race_eth_fct_cpsd + 
+#                    educ_fct + 
+#                    tage + 
+#                    sex_fct + 
+#                    immig_fct + 
+#                    married + 
+#                    parent_std +
+#                    calyear , data = person_year,
+#                    index = c("ssuid_spanel_pnum", "calyear"), 
+#                    model = "random",random.method = "walhus")
+# 
+# 
+# 
+# msum_m7_plm <- update(msum_m2_plm, . ~ . + industry_experience)
+# 
 
 
 
@@ -1355,6 +1355,7 @@ msum_m7_plm <- update(msum_m2_plm, . ~ . + industry_experience)
 ```{r}
 mapping <- c(
   # Main Variables of Interest
+  "employment_group_fctSelf-Employed" = "Self-Employed (Reference: WS)",
   "industry_experience" = "Prior Industry Experience: Yes",
   
   # Demographic Variables
@@ -1363,12 +1364,14 @@ mapping <- c(
   "immig_fctImmigrant" = "Immigrant",
   "marriedMarried" = "Married",
   "parent_stdParent" = "Parent",
+  "race_eth_fct_cpsdNon_white" = "Non-White",
   
   # Education 
   "educ_fctSome College or Assoc" = "Some College or Assoc",
   "educ_fct4-year Degree or More" = "4-Year Degree +",
   
   # Year Effects
+  "calyear2014" = "2014",
   "calyear2015" = "2015",
   "calyear2016" = "2016",
   "calyear2017" = "2017",
@@ -1457,9 +1460,7 @@ desired_order <- c(
 
 
 ```{r}
-coef_map <- build_coef_map_ordered(list(msum_m1_plm,
-                                           msum_m2_plm, 
-                                           msum_m7_plm, 
+coef_map <- build_coef_map_ordered(list(
                                           tpearn_m1_plm,
                                           tpearn_m2_plm, 
                                           tpearn_m7_plm ), mapping, desired_order)
@@ -1469,12 +1470,10 @@ coef_map <- build_coef_map_ordered(list(msum_m1_plm,
 ```{r ws vs se table }
 library(modelsummary)
 # 
-ws_vs_se_regressions <- modelsummary(list(tpearn_m1_plm,
-                                           tpearn_m2_plm, 
-                                           tpearn_m7_plm, 
-                                           msum_m1_plm,
-                                           msum_m2_plm, 
-                                           msum_m7_plm ), 
+ws_vs_se_regressions <- modelsummary(list(
+                                          "Log tpearn (m1)" = tpearn_m1_plm,
+                                          "Log tpearn (m2)" = tpearn_m2_plm, 
+                                          "Log tpearn (m7)" = tpearn_m7_plm), 
                                       coef_map = coef_map,
                                       estimate = "{estimate}{stars}",
                                       vcov = "robust",
@@ -1491,7 +1490,7 @@ ws_vs_se_regressions
 library(openxlsx)
 wb <- createWorkbook()
 addWorksheet(wb, "Wage vs SE earnings")
-writeData(wb, ws_vs_se_table, sheet = "Wage vs SE earnings")
+writeData(wb, ws_vs_se_regressions, sheet = "Wage vs SE earnings")
 saveWorkbook(wb, paste0("ws_vs_se",Sys.Date(),".xlsx"), overwrite = TRUE)
 # 
 
