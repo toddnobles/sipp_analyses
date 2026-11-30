@@ -9,7 +9,7 @@ The data can be downloaded from the SIPP website, or from this [Google Drive fol
 ### Scripts 
 1. 1_data_intake.R
     This file combines and reshapes the raw SIPP data files. 
-2. 2_data_prep.qmd
+2. 2_data_prep_v2.qmd
     This file cleans and filters to our working data set for analysis.
 3. 3_working_paper_outputs.qmd
     This reproduces the analyses and exports descriptive tables and model outputs to an Excel document for viewing. 
